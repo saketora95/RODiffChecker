@@ -1,87 +1,97 @@
-import difflib
+import re
+
+from function.item_name_lookup import EMPTY_LOOKUP, diff_lines
+
+# 只比對「一個 tab + [數字]」的資料起始行，避免誤判材料行 (例如 ["Armor_Stone_1"] = 150)
+ENTRY_PATTERN = re.compile(r'^\t\[(\d+)\] = \{')
+BASE_PATTERN = re.compile(r'^\t\tBaseItem = "([^"]*)"')
+RESULT_PATTERN = re.compile(r'^\t\tResultItem = "([^"]*)"')
 
 def read_file(input_file_path, encoding='utf-8'):
     reform_file_lines = open(input_file_path, 'r', encoding=encoding).readlines()
 
     data_dict = {}
-    temp_dict = {
-        'id': '',
-        'base': '',
-        'result': '',
-        'raw_text': ''
-    }
+    current = None
 
     for line in reform_file_lines:
-        if line.find('ReformItemList') == 0:
+        if line.startswith('ReformItemList'):
             break
 
-        new_info_index = line.find('	[')
-        if new_info_index >= 0:
-            if temp_dict['id'] != '':
-                data_dict[temp_dict['id']] = temp_dict.copy()
+        entry_match = ENTRY_PATTERN.match(line)
+        if entry_match:
+            current = {
+                'id': entry_match.group(1),
+                'base': '',
+                'result': '',
+                'raw_text': ''
+            }
+            data_dict[current['id']] = current
 
-            temp_dict['id'] = line[line.find('[') + 1 : line.find(']')]
-            temp_dict['base'] = ''
-            temp_dict['target'] = ''
-            temp_dict['raw_text'] = line
+        if current is None:
             continue
 
-        if temp_dict['id'] == '':
+        # ReformInfo 結尾的 } 不屬於任何一筆資料
+        if line.startswith('}'):
+            current = None
             continue
 
-        base_index = line.find('BaseItem')
-        if base_index >= 0:
-            temp_dict['base'] = line.split('"')[1]
+        base_match = BASE_PATTERN.match(line)
+        if base_match:
+            current['base'] = base_match.group(1)
 
-        result_index = line.find('ResultItem')
-        if result_index >= 0:
-            temp_dict['result'] = line.split('"')[1]
-        
-        temp_dict['raw_text'] += line
+        result_match = RESULT_PATTERN.match(line)
+        if result_match:
+            current['result'] = result_match.group(1)
 
-    data_dict[temp_dict['id']] = temp_dict.copy()
+        current['raw_text'] += line
+
     return data_dict
 
-def compare_dict(old_data_dict, new_data_dict, result_path, encoding='utf-8'):
+def format_relation(data, lookup):
+    return f'{lookup.format_aegis(data["base"])} → {lookup.format_aegis(data["result"])}'
+
+def annotate(lines, lookup):
+    return '\n'.join(lookup.annotate_line(line) for line in lines)
+
+def compare_dict(old_data_dict, new_data_dict, result_path, encoding='utf-8', lookup=EMPTY_LOOKUP):
     write_file = open(result_path, 'w', encoding=encoding)
 
     for old_key in old_data_dict:
         if old_key not in new_data_dict:
-            relation_equips = f'{old_data_dict[old_key]["base"]} → {old_data_dict[old_key]["result"]}'
+            relation_equips = format_relation(old_data_dict[old_key], lookup)
             write_file.write('# {} (資料移除)\n關聯裝備: {}\n{}\n\n----- ----- -----\n\n'.format(
-                old_key, 
+                old_key,
                 relation_equips,
-                old_data_dict[old_key]
+                annotate(old_data_dict[old_key]['raw_text'].splitlines(), lookup)
             ))
-            write_file.write(f'# {old_key} (資料移除)\n{old_data_dict[old_key]["raw_text"]}\n\n----- ----- -----\n\n')
             print(f'    - 發現 [ 資料移除 ]: {old_key} ({relation_equips})')
 
     for new_key in new_data_dict:
-        if new_key in old_data_dict and old_data_dict[new_key] != new_data_dict[new_key]:
-            old_relation = f'{old_data_dict[new_key]["base"]} → { old_data_dict[new_key]["result"]}'
-            new_relation = f'{new_data_dict[new_key]["base"]} → { new_data_dict[new_key]["result"]}'
+        if new_key in old_data_dict:
+            if old_data_dict[new_key] == new_data_dict[new_key]:
+                continue
+
+            old_relation = format_relation(old_data_dict[new_key], lookup)
+            new_relation = format_relation(new_data_dict[new_key], lookup)
             relation_equips = old_relation if old_relation == new_relation else f'({old_relation}) 與 ({new_relation})'
-            differ = difflib.Differ()
-            diff = differ.compare(old_data_dict[new_key]['raw_text'].splitlines(), new_data_dict[new_key]['raw_text'].splitlines())
+            diff = diff_lines(old_data_dict[new_key]['raw_text'], new_data_dict[new_key]['raw_text'])
 
             write_file.write('# {} (內容變更)\n關聯裝備: {}\n{}\n\n----- ----- -----\n\n'.format(
                 new_key,
                 relation_equips,
-                '\n'.join([line for line in diff if not line.startswith('? ')])
+                annotate(diff, lookup)
             ))
-            
             print(f'    - 發現 [ 內容變更 ]: {new_key} ({relation_equips})')
             continue
 
-        if new_key not in old_data_dict:
-            relation_equips = f'{new_data_dict[new_key]["base"]} → { new_data_dict[new_key]["result"]}'
-            write_file.write('# {} (新增資料)\n關聯裝備: {}\n{}\n\n----- ----- -----\n\n'.format(
-                new_key, 
-                relation_equips,
-                new_data_dict[new_key]['raw_text']
-            ))
-            print(f'    - 發現 [ 新增資料 ]: {new_key} ({relation_equips})')
-            continue
-    
+        relation_equips = format_relation(new_data_dict[new_key], lookup)
+        write_file.write('# {} (新增資料)\n關聯裝備: {}\n{}\n\n----- ----- -----\n\n'.format(
+            new_key,
+            relation_equips,
+            annotate(new_data_dict[new_key]['raw_text'].splitlines(), lookup)
+        ))
+        print(f'    - 發現 [ 新增資料 ]: {new_key} ({relation_equips})')
+
     write_file.write('文件到此結束。')
+    write_file.close()
     print(f'  生成比對結果: {result_path}')

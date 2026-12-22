@@ -10,6 +10,7 @@ import function.enchantlist_different_check as enchantlist_diff
 import function.equipprop_different_check as equipprop_diff
 import function.equipprop_effect_explain as equipprop_explain
 import function.reform_different_check as reform_diff
+import function.item_name_lookup as name_lookup
 
 #region Initial
 ENCODING = 'utf-8'
@@ -106,6 +107,16 @@ print(f'第 2 步驟: 比對 {ITEM_FILE_NAME} 檔案完成\n')
 
 #endregion
 
+#region Item Name Lookup
+
+item_lookup = name_lookup.EMPTY_LOOKUP
+if process_flag_dict[ENCHANT_FILE_NAME] or process_flag_dict[PROPERTY_FILE_NAME] or process_flag_dict[REFORM_FILE_NAME]:
+    lua_file_list = fp.get_file_list(TEMP_PATH, ITEM_FILE_NAME[:-4], 'lua')
+    item_lookup = name_lookup.build_lookup(lua_file_list[-1] if lua_file_list else None)
+    print('讀取道具中文名稱完成\n')
+
+#endregion
+
 #region Enchant List
 
 if process_flag_dict[ENCHANT_FILE_NAME]:
@@ -117,7 +128,7 @@ if process_flag_dict[ENCHANT_FILE_NAME]:
         old_info = enchantlist_diff.read_file(enchant_file_list[-2], OTHER_ENCODING)
         new_info = enchantlist_diff.read_file(enchant_file_list[-1], OTHER_ENCODING)
 
-        enchantlist_diff.compare_dict(old_info, new_info, f'{OUTPUT_PATH}EnchantListCompareResult.txt', ENCODING)
+        enchantlist_diff.compare_dict(old_info, new_info, f'{OUTPUT_PATH}EnchantListCompareResult.txt', ENCODING, item_lookup)
         print(f'  結束 {pure_file_name} 的比對處理。')
     else:
         print(f'  由於檔案數量不足，略過 {ENCHANT_FILE_NAME} 的比對處理。')
@@ -136,7 +147,7 @@ if process_flag_dict[PROPERTY_FILE_NAME]:
         old_info = equipprop_diff.read_file(prop_file_list[-2], ENCODING)
         new_info = equipprop_diff.read_file(prop_file_list[-1], ENCODING)
 
-        equipprop_diff.compare_dict(old_info, new_info, f'{OUTPUT_PATH}EquipmentPropertiesCompareResult.txt')
+        equipprop_diff.compare_dict(old_info, new_info, f'{OUTPUT_PATH}EquipmentPropertiesCompareResult.txt', item_lookup)
         print(f'  結束 {pure_file_name} 的比對處理。')
 
         equipprop_explain.explain_file(
@@ -160,7 +171,7 @@ if process_flag_dict[REFORM_FILE_NAME]:
         old_info = reform_diff.read_file(reform_file_list[-2], OTHER_ENCODING)
         new_info = reform_diff.read_file(reform_file_list[-1], OTHER_ENCODING)
 
-        reform_diff.compare_dict(old_info, new_info, f'{OUTPUT_PATH}ItemReformCompareResult.txt', ENCODING)
+        reform_diff.compare_dict(old_info, new_info, f'{OUTPUT_PATH}ItemReformCompareResult.txt', ENCODING, item_lookup)
         print(f'  結束 {pure_file_name} 的比對處理。')
     else:
         print(f'  由於檔案數量不足，略過 {REFORM_FILE_NAME} 的比對處理。')
