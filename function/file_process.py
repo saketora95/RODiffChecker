@@ -15,7 +15,7 @@ def copy_to(input_file, target_file):
 
 def get_file_list(dir_path, prefix, file_ext_name='*'):
     search_pattern = os.path.join(dir_path, f"{prefix} *.{file_ext_name}")
-    file_list = glob.glob(search_pattern)
+    file_list = sorted(glob.glob(search_pattern))
     return file_list
 
 def maintain_file_limit(dir_path, prefix, max_count, file_ext_name='*'):

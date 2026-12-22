@@ -71,6 +71,11 @@ def explain_file(input_file_name, output_file_name):
     output_file.write('此為實驗性功能，極度容易出錯，尤其是 體型/屬性/種族/階級 傷害部分，請斟酌參考。\n\n')
 
     for line in open(input_file_name, 'r', encoding='utf-8').readlines():
+        # 標題與組合道具行含有道具名稱，不進行置換
+        if line.startswith(('# ', '組合道具: ')):
+            output_file.write(line)
+            continue
+
         explained_line, existPattern = explain_line(line)
 
         # if existPattern:
